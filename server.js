@@ -17,6 +17,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const cron = require("node-cron");
 const multer = require("multer");
+const { createUploadStorage, createUploadMiddleware } = require("./upload-storage");
 const { removeBackground } = require("@imgly/background-removal-node");
 
 const app = express();
@@ -1455,25 +1456,7 @@ app.post("/api/chat/upload", chatUpload.single("file"), (req, res) => {
 // =======================
 // ADMIN: MEDIA UPLOAD
 // =======================
-const adminStorage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    const folder = req.body.folder || "uploads";
-    const uploadPath = path.join(__dirname, "public", folder);
-
-    // Create directory if doesn't exist
-    if (!fs.existsSync(uploadPath)) {
-      console.log("📂 Creating upload directory:", uploadPath);
-      fs.mkdirSync(uploadPath, { recursive: true });
-    }
-
-    cb(null, uploadPath);
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const uniqueName = `${Date.now()}-${Math.random().toString(36).substring(7)}${ext}`;
-    cb(null, uniqueName);
-  }
-});
+const adminStorage = createUploadStorage(path.join(__dirname, "public"));
 
 const adminUpload = multer({
   storage: adminStorage,
@@ -1491,7 +1474,7 @@ const adminUpload = multer({
   }
 });
 
-app.post("/api/upload", adminUpload.single("file"), (req, res) => {
+app.post("/api/upload", createUploadMiddleware(adminUpload.single("file"), adminStorage), (req, res) => {
   console.log("➡️ Admin Upload Request");
   try {
     if (!req.file) {
@@ -1499,7 +1482,7 @@ app.post("/api/upload", adminUpload.single("file"), (req, res) => {
       return res.status(400).json({ error: "No file uploaded" });
     }
 
-    const folder = req.body.folder || "uploads";
+    const folder = req.file.uploadFolder.split("/").map(encodeURIComponent).join("/");
     const fileUrl = `${req.protocol}://${req.get('host')}/${folder}/${req.file.filename}`;
 
     console.log("✅ File uploaded:", req.file.filename, "URL:", fileUrl);
